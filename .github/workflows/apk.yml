@@ -1,0 +1,232 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tulis source code
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "AutoKlik"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.gua.autoklik'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.gua.autoklik'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Auto Klik" android:theme="@android:style/Theme.DeviceDefault">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".ClickService" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/acc"/>
+              </service>
+            </application>
+          </manifest>
+          EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/acc.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"/>
+          EOF
+          mkdir -p app/src/main/java/com/gua/autoklik
+          cat > app/src/main/java/com/gua/autoklik/MainActivity.java <<'EOF'
+          package com.gua.autoklik;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.text.InputType;
+          import android.widget.*;
+
+          public class MainActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  SharedPreferences p = getSharedPreferences("cfg", MODE_PRIVATE);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(48, 96, 48, 48);
+
+                  TextView label = new TextView(this);
+                  label.setText("Jeda klik 1 ke klik 2 (milidetik, 1000 = 1 detik)");
+                  EditText delay = new EditText(this);
+                  delay.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  delay.setText(String.valueOf(p.getInt("delay", 500)));
+
+                  Button save = button("Simpan jeda");
+                  save.setOnClickListener(v -> {
+                      try {
+                          p.edit().putInt("delay", Integer.parseInt(delay.getText().toString())).apply();
+                          toast("Tersimpan");
+                      } catch (NumberFormatException e) { toast("Isi angka yang valid"); }
+                  });
+                  Button access = button("Aktifkan di Aksesibilitas");
+                  access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  Button toggle = button("Tampilkan / sembunyikan tombol");
+                  toggle.setOnClickListener(v -> {
+                      if (ClickService.instance == null) toast("Aktifkan aksesibilitas dulu");
+                      else ClickService.instance.toggle();
+                  });
+
+                  root.addView(label); root.addView(delay); root.addView(save);
+                  root.addView(access); root.addView(toggle);
+                  setContentView(root);
+              }
+              private Button button(String s) { Button b = new Button(this); b.setText(s); return b; }
+              private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+          }
+          EOF
+          mkdir -p app/src/main/java/com/gua/autoklik
+          cat > app/src/main/java/com/gua/autoklik/ClickService.java <<'EOF'
+          package com.gua.autoklik;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.TextView;
+
+          public class ClickService extends AccessibilityService {
+              static ClickService instance;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private WindowManager wm;
+              private TextView one, two;
+              private boolean shown, busy;
+
+              @Override protected void onServiceConnected() {
+                  instance = this;
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  one = marker("1", 0xCC1565C0, 200);
+                  two = marker("2", 0xCCC62828, 500);
+                  toggle();
+              }
+
+              private TextView marker(String text, int color, int y) {
+                  TextView v = new TextView(this);
+                  v.setText(text); v.setTextSize(22); v.setTextColor(Color.WHITE); v.setGravity(Gravity.CENTER);
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setShape(GradientDrawable.OVAL); bg.setColor(color);
+                  v.setBackground(bg);
+                  int size = (int) (56 * getResources().getDisplayMetrics().density);
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.LEFT;
+                  lp.x = 100; lp.y = y;
+                  v.setLayoutParams(lp);
+                  v.setOnTouchListener(new View.OnTouchListener() {
+                      float downX, downY; int startX, startY; boolean moved;
+                      @Override public boolean onTouch(View view, MotionEvent e) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                              downX = e.getRawX(); downY = e.getRawY();
+                              startX = lp.x; startY = lp.y; moved = false;
+                          } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                              float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                              if (Math.abs(dx) > 15 || Math.abs(dy) > 15) moved = true;
+                              if (moved) {
+                                  lp.x = startX + (int) dx; lp.y = startY + (int) dy;
+                                  wm.updateViewLayout(view, lp);
+                              }
+                          } else if (e.getAction() == MotionEvent.ACTION_UP && !moved && view == one) {
+                              run();
+                          }
+                          return true;
+                      }
+                  });
+                  return v;
+              }
+
+              void toggle() {
+                  for (TextView v : new TextView[]{one, two}) {
+                      if (shown) wm.removeView(v);
+                      else wm.addView(v, v.getLayoutParams());
+                  }
+                  shown = !shown;
+              }
+
+              private void run() {
+                  if (busy) return;
+                  busy = true;
+                  int delay = getSharedPreferences("cfg", MODE_PRIVATE).getInt("delay", 500);
+                  touchable(false);
+                  handler.postDelayed(() -> tap(one, () ->
+                          handler.postDelayed(() -> tap(two, this::done), delay)), 100);
+              }
+
+              private void tap(View v, Runnable next) {
+                  int[] pos = new int[2];
+                  v.getLocationOnScreen(pos);
+                  Path path = new Path();
+                  path.moveTo(pos[0] + v.getWidth() / 2f, pos[1] + v.getHeight() / 2f);
+                  GestureDescription g = new GestureDescription.Builder()
+                          .addStroke(new GestureDescription.StrokeDescription(path, 0, 50)).build();
+                  boolean ok = dispatchGesture(g, new GestureResultCallback() {
+                      @Override public void onCompleted(GestureDescription d) { next.run(); }
+                      @Override public void onCancelled(GestureDescription d) { done(); }
+                  }, null);
+                  if (!ok) done();
+              }
+
+              private void done() { handler.postDelayed(() -> { touchable(true); busy = false; }, 100); }
+
+              private void touchable(boolean on) {
+                  if (!shown) return;
+                  for (TextView v : new TextView[]{one, two}) {
+                      WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+                      if (on) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                      else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                      wm.updateViewLayout(v, lp);
+                  }
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+              @Override public void onInterrupt() {}
+              @Override public void onDestroy() {
+                  handler.removeCallbacksAndMessages(null);
+                  if (shown) toggle();
+                  instance = null;
+                  super.onDestroy();
+              }
+          }
+          EOF
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoKlik-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
