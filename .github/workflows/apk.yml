@@ -157,6 +157,7 @@ jobs:
               private TextView bubble;
               private LinearLayout panel;
               private TextView info;
+              private android.widget.ScrollView sheet;
               private View aim;
               private int style, color;
               private final int[] colors = {0xFF00FF66, 0xFFFF3333, 0xFF00E5FF, 0xFFFFFFFF};
@@ -166,7 +167,7 @@ jobs:
                   instance = this;
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
                   bubble = drag(circle("\u2630", 0xEE6C4DFF), 20, 300, () -> {
-                      panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                      sheet.setVisibility(sheet.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
                   });
                   panel = new LinearLayout(this);
                   panel.setOrientation(LinearLayout.VERTICAL);
@@ -175,18 +176,47 @@ jobs:
                   item("\u25B6  Jalankan", this::run);
                   item("\uFF0B  Tambah tombol", this::add);
                   item("\uFF0D  Hapus tombol terakhir", this::remove);
-                  item("\u23F1  Jeda +100 ms", () -> delay(100));
-                  item("\u23F1  Jeda -100 ms", () -> delay(-100));
-                  item("\u2715  Tutup menu", () -> panel.setVisibility(View.GONE));
-                  panel.setLayoutParams(params(-2, -2, 200, 300));
-                  panel.setVisibility(View.GONE);
+                  final android.widget.EditText input = new android.widget.EditText(this);
+                  input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                  input.setTextColor(Color.WHITE);
+                  input.setHint("Ketik jeda (ms), min 10");
+                  input.setHintTextColor(Color.GRAY);
+                  input.setText(String.valueOf(getSharedPreferences("cfg", MODE_PRIVATE).getInt("delay", 500)));
+                  panel.addView(input);
+                  item("\u2714  Simpan jeda", () -> {
+                      try {
+                          int d = Math.max(10, Integer.parseInt(input.getText().toString()));
+                          getSharedPreferences("cfg", MODE_PRIVATE).edit().putInt("delay", d).apply();
+                          input.setText(String.valueOf(d));
+                          info.setText("Jeda: " + d + " ms");
+                          ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                                  .hideSoftInputFromWindow(input.getWindowToken(), 0);
+                      } catch (NumberFormatException e) { input.setError("Isi angka yang valid"); }
+                  });
+                  item("\u2715  Tutup menu", () -> sheet.setVisibility(View.GONE));
+                  sheet = new android.widget.ScrollView(this);
+                  sheet.addView(panel);
+                  WindowManager.LayoutParams menu = params((int) (260 * getResources().getDisplayMetrics().density), -2, 200, 0);
+                  menu.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+                  sheet.setLayoutParams(menu);
+                  sheet.setVisibility(View.GONE);
                   item("\u25CE  Crosshair: ganti bentuk / mati", () -> { style = (style + 1) % 4; aim.invalidate(); });
                   item("\u25CF  Crosshair: ganti warna", () -> { color = (color + 1) % colors.length; aim.invalidate(); });
-                  item("\u25D0  Transparansi tombol", () -> {
-                      int a = opacity();
-                      getSharedPreferences("cfg", MODE_PRIVATE).edit().putInt("alpha", a <= 25 ? 100 : a - 25).apply();
-                      fade();
+                  final TextView label = item("\u25D0  Transparansi: " + opacity() + "%", null);
+                  android.widget.SeekBar bar = new android.widget.SeekBar(this);
+                  bar.setMax(90);
+                  bar.setProgress(opacity() - 10);
+                  bar.setPadding(36, 24, 36, 24);
+                  bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(android.widget.SeekBar b, int value, boolean user) {
+                          getSharedPreferences("cfg", MODE_PRIVATE).edit().putInt("alpha", value + 10).apply();
+                          label.setText("\u25D0  Transparansi: " + (value + 10) + "%");
+                          fade();
+                      }
+                      @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+                      @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
                   });
+                  panel.addView(bar);
                   aim = new View(this) {
                       private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                       @Override protected void onDraw(Canvas c) {
@@ -209,7 +239,7 @@ jobs:
                   if (android.os.Build.VERSION.SDK_INT >= 28) center.layoutInDisplayCutoutMode = 1;
                   aim.setLayoutParams(center);
                   add(); add();
-                  delay(0);
+                  info.setText("Jeda: " + getSharedPreferences("cfg", MODE_PRIVATE).getInt("delay", 500) + " ms");
                   fade();
                   toggle();
               }
@@ -221,13 +251,6 @@ jobs:
                   if (action != null) t.setOnClickListener(v -> action.run());
                   panel.addView(t);
                   return t;
-              }
-          
-              private void delay(int change) {
-                  android.content.SharedPreferences p = getSharedPreferences("cfg", MODE_PRIVATE);
-                  int d = Math.max(100, p.getInt("delay", 500) + change);
-                  p.edit().putInt("delay", d).apply();
-                  info.setText("Jeda: " + d + " ms");
               }
           
               private void add() {
@@ -249,7 +272,6 @@ jobs:
                   float a = opacity() / 100f;
                   bubble.setAlpha(a);
                   for (View v : marks) v.setAlpha(a);
-                  android.widget.Toast.makeText(this, "Tombol " + opacity() + "%", android.widget.Toast.LENGTH_SHORT).show();
               }
           
               private void remove() {
@@ -320,7 +342,7 @@ jobs:
           
               private java.util.ArrayList<View> all() {
                   java.util.ArrayList<View> list = new java.util.ArrayList<>(marks);
-                  list.add(bubble); list.add(panel);
+                  list.add(bubble); list.add(sheet);
                   return list;
               }
           
@@ -337,7 +359,7 @@ jobs:
               private void run() {
                   if (busy || !shown) return;
                   busy = true;
-                  panel.setVisibility(View.GONE);
+                  sheet.setVisibility(View.GONE);
                   touchable(false);
                   handler.postDelayed(() -> step(0), 100);
               }
@@ -354,7 +376,7 @@ jobs:
                   Path path = new Path();
                   path.moveTo(pos[0] + v.getWidth() / 2f, pos[1] + v.getHeight() / 2f);
                   GestureDescription g = new GestureDescription.Builder()
-                          .addStroke(new GestureDescription.StrokeDescription(path, 0, 50)).build();
+                          .addStroke(new GestureDescription.StrokeDescription(path, 0, 20)).build();
                   boolean ok = dispatchGesture(g, new GestureResultCallback() {
                       @Override public void onCompleted(GestureDescription d) { next.run(); }
                       @Override public void onCancelled(GestureDescription d) { done(); }
