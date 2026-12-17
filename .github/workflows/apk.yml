@@ -25,15 +25,15 @@ jobs:
                   applicationId 'com.gua.autoklik'
                   minSdk 24
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
           }
           EOF
           mkdir -p app/src/main
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application android:label="Auto Klik" android:theme="@android:style/Theme.DeviceDefault">
+            <application android:label="Auto Klik" android:icon="@drawable/logo" android:theme="@android:style/Theme.DeviceDefault">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
@@ -55,59 +55,89 @@ jobs:
               android:accessibilityFeedbackType="feedbackGeneric"
               android:canPerformGestures="true"/>
           EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/logo.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#6C4DFF" android:pathData="M54,4a50,50 0,1 1,-0.1 0z"/>
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:pathData="M54,30a24,24 0,1 1,-0.1 0zM54,18V42M54,66V90M18,54H42M66,54H90"/>
+            <path android:fillColor="#00E5FF" android:pathData="M54,47a7,7 0,1 1,-0.1 0z"/>
+          </vector>
+          EOF
           mkdir -p app/src/main/java/com/gua/autoklik
           cat > app/src/main/java/com/gua/autoklik/MainActivity.java <<'EOF'
           package com.gua.autoklik;
-
+          
           import android.app.Activity;
           import android.content.Intent;
-          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
           import android.os.Bundle;
           import android.provider.Settings;
-          import android.text.InputType;
+          import android.view.Gravity;
+          import android.view.View;
           import android.widget.*;
-
+          
           public class MainActivity extends Activity {
+              private LinearLayout root;
+              private TextView status;
+          
               @Override protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  SharedPreferences p = getSharedPreferences("cfg", MODE_PRIVATE);
-                  LinearLayout root = new LinearLayout(this);
+                  root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER_HORIZONTAL);
                   root.setPadding(48, 96, 48, 48);
-
-                  TextView label = new TextView(this);
-                  label.setText("Jeda klik 1 ke klik 2 (milidetik, 1000 = 1 detik)");
-                  EditText delay = new EditText(this);
-                  delay.setInputType(InputType.TYPE_CLASS_NUMBER);
-                  delay.setText(String.valueOf(p.getInt("delay", 500)));
-
-                  Button save = button("Simpan jeda");
-                  save.setOnClickListener(v -> {
-                      try {
-                          p.edit().putInt("delay", Integer.parseInt(delay.getText().toString())).apply();
-                          toast("Tersimpan");
-                      } catch (NumberFormatException e) { toast("Isi angka yang valid"); }
-                  });
-                  Button access = button("Aktifkan di Aksesibilitas");
-                  access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  Button toggle = button("Tampilkan / sembunyikan tombol");
-                  toggle.setOnClickListener(v -> {
-                      if (ClickService.instance == null) toast("Aktifkan aksesibilitas dulu");
+                  ImageView logo = new ImageView(this);
+                  logo.setImageResource(R.drawable.logo);
+                  root.addView(logo, 260, 260);
+                  text("AUTO KLIK", 30, Color.WHITE).setGravity(Gravity.CENTER);
+                  status = text("", 16, Color.WHITE);
+                  status.setGravity(Gravity.CENTER);
+                  text("Cara mengaktifkan\n\n1. Tap \u201cBuka Aksesibilitas\u201d\n2. Pilih Auto Klik (biasanya di Aplikasi terunduh), lalu aktifkan\n3. Kalau diblokir: tap \u201cInfo Aplikasi\u201d, menu \u22ee, Izinkan setelan terbatas, lalu ulangi\n4. Buka game, tap bulatan \u2630 untuk menu", 15, 0xFFD0CCF0)
+                          .setBackground(box(0xFF221C40));
+                  button("\u2699  Buka Aksesibilitas", 0xFF6C4DFF, v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  button("\u2139  Info Aplikasi", 0xFF3A3360, v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+                  button("\u25C9  Tampilkan / sembunyikan pop-up", 0xFF00838F, v -> {
+                      if (ClickService.instance == null) Toast.makeText(this, "Aktifkan aksesibilitas dulu", Toast.LENGTH_SHORT).show();
                       else ClickService.instance.toggle();
                   });
-
-                  root.addView(label); root.addView(delay); root.addView(save);
-                  root.addView(access); root.addView(toggle);
-                  setContentView(root);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(0xFF120E26);
+                  scroll.addView(root);
+                  setContentView(scroll);
               }
-              private Button button(String s) { Button b = new Button(this); b.setText(s); return b; }
-              private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+              @Override protected void onResume() {
+                  super.onResume();
+                  status.setText(ClickService.instance == null ? "\u25CF Belum aktif" : "\u25CF Aktif");
+                  status.setTextColor(ClickService.instance == null ? 0xFFFF6B6B : 0xFF5CFF9D);
+              }
+              private GradientDrawable box(int color) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color); g.setCornerRadius(40);
+                  return g;
+              }
+              private TextView text(String s, int size, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(s); t.setTextSize(size); t.setTextColor(color);
+                  t.setPadding(40, 28, 40, 28);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                  lp.topMargin = 24;
+                  root.addView(t, lp);
+                  return t;
+              }
+              private void button(String s, int color, View.OnClickListener l) {
+                  TextView t = text(s, 17, Color.WHITE);
+                  t.setGravity(Gravity.CENTER);
+                  t.setBackground(box(color));
+                  t.setOnClickListener(l);
+              }
           }
           EOF
           mkdir -p app/src/main/java/com/gua/autoklik
           cat > app/src/main/java/com/gua/autoklik/ClickService.java <<'EOF'
           package com.gua.autoklik;
-
+          
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.GestureDescription;
           import android.graphics.*;
@@ -117,34 +147,154 @@ jobs:
           import android.view.*;
           import android.view.accessibility.AccessibilityEvent;
           import android.widget.TextView;
-
+          import android.widget.LinearLayout;
+          
           public class ClickService extends AccessibilityService {
               static ClickService instance;
               private final Handler handler = new Handler(Looper.getMainLooper());
               private WindowManager wm;
-              private TextView one, two;
+              private final java.util.ArrayList<TextView> marks = new java.util.ArrayList<>();
+              private TextView bubble;
+              private LinearLayout panel;
+              private TextView info;
+              private View aim;
+              private int style, color;
+              private final int[] colors = {0xFF00FF66, 0xFFFF3333, 0xFF00E5FF, 0xFFFFFFFF};
               private boolean shown, busy;
-
+          
               @Override protected void onServiceConnected() {
                   instance = this;
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-                  one = marker("1", 0xCC1565C0, 200);
-                  two = marker("2", 0xCCC62828, 500);
+                  bubble = drag(circle("\u2630", 0xEE6C4DFF), 20, 300, () -> {
+                      panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                  });
+                  panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setBackgroundColor(0xF2221C40);
+                  info = item("", null);
+                  item("\u25B6  Jalankan", this::run);
+                  item("\uFF0B  Tambah tombol", this::add);
+                  item("\uFF0D  Hapus tombol terakhir", this::remove);
+                  item("\u23F1  Jeda +100 ms", () -> delay(100));
+                  item("\u23F1  Jeda -100 ms", () -> delay(-100));
+                  item("\u2715  Tutup menu", () -> panel.setVisibility(View.GONE));
+                  panel.setLayoutParams(params(-2, -2, 200, 300));
+                  panel.setVisibility(View.GONE);
+                  item("\u25CE  Crosshair: ganti bentuk / mati", () -> { style = (style + 1) % 4; aim.invalidate(); });
+                  item("\u25CF  Crosshair: ganti warna", () -> { color = (color + 1) % colors.length; aim.invalidate(); });
+                  item("\u25D0  Transparansi tombol", () -> {
+                      int a = opacity();
+                      getSharedPreferences("cfg", MODE_PRIVATE).edit().putInt("alpha", a <= 25 ? 100 : a - 25).apply();
+                      fade();
+                  });
+                  aim = new View(this) {
+                      private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      @Override protected void onDraw(Canvas c) {
+                          float m = getWidth() / 2f;
+                          p.setColor(colors[color]); p.setStrokeWidth(m / 10);
+                          p.setStyle(Paint.Style.FILL);
+                          if (style > 0) c.drawCircle(m, m, m / 10, p);
+                          p.setStyle(Paint.Style.STROKE);
+                          if (style == 2) {
+                              c.drawLine(0, m, m * .6f, m, p); c.drawLine(m * 1.4f, m, m * 2, m, p);
+                              c.drawLine(m, 0, m, m * .6f, p); c.drawLine(m, m * 1.4f, m, m * 2, p);
+                          }
+                          if (style == 3) c.drawCircle(m, m, m * .6f, p);
+                      }
+                  };
+                  int size = (int) (32 * getResources().getDisplayMetrics().density);
+                  WindowManager.LayoutParams center = params(size, size, 0, 0);
+                  center.gravity = Gravity.CENTER;
+                  center.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                  if (android.os.Build.VERSION.SDK_INT >= 28) center.layoutInDisplayCutoutMode = 1;
+                  aim.setLayoutParams(center);
+                  add(); add();
+                  delay(0);
+                  fade();
                   toggle();
               }
-
-              private TextView marker(String text, int color, int y) {
+          
+              private TextView item(String s, Runnable action) {
+                  TextView t = new TextView(this);
+                  t.setText(s); t.setTextSize(16); t.setTextColor(Color.WHITE);
+                  t.setPadding(36, 24, 36, 24);
+                  if (action != null) t.setOnClickListener(v -> action.run());
+                  panel.addView(t);
+                  return t;
+              }
+          
+              private void delay(int change) {
+                  android.content.SharedPreferences p = getSharedPreferences("cfg", MODE_PRIVATE);
+                  int d = Math.max(100, p.getInt("delay", 500) + change);
+                  p.edit().putInt("delay", d).apply();
+                  info.setText("Jeda: " + d + " ms");
+              }
+          
+              private void add() {
+                  if (busy || marks.size() >= 10) return;
+                  int n = marks.size();
+                  TextView v = circle(String.valueOf(n + 1), 0);
+                  v.setBackground(new Crosshair());
+                  drag(v, 250 + (n % 3) * 180, 500 + (n / 3) * 180, n == 0 ? this::run : null);
+                  marks.add(v);
+                  v.setAlpha(opacity() / 100f);
+                  if (shown) wm.addView(v, v.getLayoutParams());
+              }
+          
+              private int opacity() {
+                  return getSharedPreferences("cfg", MODE_PRIVATE).getInt("alpha", 100);
+              }
+          
+              private void fade() {
+                  float a = opacity() / 100f;
+                  bubble.setAlpha(a);
+                  for (View v : marks) v.setAlpha(a);
+                  android.widget.Toast.makeText(this, "Tombol " + opacity() + "%", android.widget.Toast.LENGTH_SHORT).show();
+              }
+          
+              private void remove() {
+                  if (busy || marks.size() <= 1) return;
+                  TextView v = marks.remove(marks.size() - 1);
+                  if (shown) wm.removeView(v);
+              }
+          
+              private static class Crosshair extends android.graphics.drawable.Drawable {
+                  private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  @Override public void draw(Canvas c) {
+                      float w = getBounds().width(), m = w / 2;
+                      p.setStyle(Paint.Style.FILL); p.setColor(0x556C4DFF);
+                      c.drawCircle(m, m, m * .75f, p);
+                      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(w / 22); p.setColor(0xFF00E5FF);
+                      c.drawCircle(m, m, m * .75f, p);
+                      c.drawLine(0, m, m * .7f, m, p); c.drawLine(m * 1.3f, m, w, m, p);
+                      c.drawLine(m, 0, m, m * .7f, p); c.drawLine(m, m * 1.3f, m, w, p);
+                  }
+                  @Override public void setAlpha(int a) {}
+                  @Override public void setColorFilter(ColorFilter f) {}
+                  @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+              }
+          
+              private WindowManager.LayoutParams params(int w, int h, int x, int y) {
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, h,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.LEFT;
+                  lp.x = x; lp.y = y;
+                  return lp;
+              }
+          
+              private TextView circle(String text, int color) {
                   TextView v = new TextView(this);
                   v.setText(text); v.setTextSize(22); v.setTextColor(Color.WHITE); v.setGravity(Gravity.CENTER);
                   GradientDrawable bg = new GradientDrawable();
                   bg.setShape(GradientDrawable.OVAL); bg.setColor(color);
                   v.setBackground(bg);
-                  int size = (int) (56 * getResources().getDisplayMetrics().density);
-                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
-                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-                  lp.gravity = Gravity.TOP | Gravity.LEFT;
-                  lp.x = 100; lp.y = y;
+                  return v;
+              }
+          
+              private TextView drag(TextView v, int x, int y, Runnable click) {
+                  int size = (int) (52 * getResources().getDisplayMetrics().density);
+                  WindowManager.LayoutParams lp = params(size, size, x, y);
                   v.setLayoutParams(lp);
                   v.setOnTouchListener(new View.OnTouchListener() {
                       float downX, downY; int startX, startY; boolean moved;
@@ -159,32 +309,45 @@ jobs:
                                   lp.x = startX + (int) dx; lp.y = startY + (int) dy;
                                   wm.updateViewLayout(view, lp);
                               }
-                          } else if (e.getAction() == MotionEvent.ACTION_UP && !moved && view == one) {
-                              run();
+                          } else if (e.getAction() == MotionEvent.ACTION_UP && !moved && click != null) {
+                              click.run();
                           }
                           return true;
                       }
                   });
                   return v;
               }
-
+          
+              private java.util.ArrayList<View> all() {
+                  java.util.ArrayList<View> list = new java.util.ArrayList<>(marks);
+                  list.add(bubble); list.add(panel);
+                  return list;
+              }
+          
               void toggle() {
-                  for (TextView v : new TextView[]{one, two}) {
+                  for (View v : all()) {
                       if (shown) wm.removeView(v);
                       else wm.addView(v, v.getLayoutParams());
                   }
+                  if (shown) wm.removeView(aim);
+                  else wm.addView(aim, aim.getLayoutParams());
                   shown = !shown;
               }
-
+          
               private void run() {
-                  if (busy) return;
+                  if (busy || !shown) return;
                   busy = true;
-                  int delay = getSharedPreferences("cfg", MODE_PRIVATE).getInt("delay", 500);
+                  panel.setVisibility(View.GONE);
                   touchable(false);
-                  handler.postDelayed(() -> tap(one, () ->
-                          handler.postDelayed(() -> tap(two, this::done), delay)), 100);
+                  handler.postDelayed(() -> step(0), 100);
               }
-
+          
+              private void step(int i) {
+                  if (i >= marks.size()) { done(); return; }
+                  int d = getSharedPreferences("cfg", MODE_PRIVATE).getInt("delay", 500);
+                  tap(marks.get(i), () -> handler.postDelayed(() -> step(i + 1), i + 1 < marks.size() ? d : 0));
+              }
+          
               private void tap(View v, Runnable next) {
                   int[] pos = new int[2];
                   v.getLocationOnScreen(pos);
@@ -198,19 +361,19 @@ jobs:
                   }, null);
                   if (!ok) done();
               }
-
+          
               private void done() { handler.postDelayed(() -> { touchable(true); busy = false; }, 100); }
-
+          
               private void touchable(boolean on) {
                   if (!shown) return;
-                  for (TextView v : new TextView[]{one, two}) {
+                  for (View v : all()) {
                       WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
                       if (on) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                       else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                       wm.updateViewLayout(v, lp);
                   }
               }
-
+          
               @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
               @Override public void onInterrupt() {}
               @Override public void onDestroy() {
